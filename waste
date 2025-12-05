@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Waste Smart Tracker</title>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+  :root {
+    --bg:#f5f6f7;
+    --card:#ffffff;
+    --text:#1f2933;
+    --muted:#7b8794;
+    --accent:#2563eb;
+    --accent-light:#dbeafe;
+    --shadow:0 4px 14px rgba(0,0,0,0.07);
+    font-family: "Inter", Arial, sans-serif;
+  }
+
+  body { margin:0; background:var(--bg); color:var(--text); }
+  .container { max-width:900px; margin:30px auto; padding:0 16px; }
+
+  h1 { font-size:24px; font-weight:600; margin-bottom:0; }
+  p.lead { margin-top:6px; color:var(--muted); }
+
+  nav { display:flex; gap:10px; margin:22px 0; }
+  .tab {
+    padding:8px 14px; border-radius:8px; background:#e6ebef;
+    border:none; cursor:pointer; font-size:14px; color:var(--text);
+  }
+  .tab.active { background:var(--accent); color:white; }
+
+  .card {
+    background:var(--card); padding:18px;
+    border-radius:10px; box-shadow:var(--shadow);
+    margin-bottom:18px;
+  }
+
+  label { font-size:13px; color:var(--muted); margin-bottom:6px; display:block; }
+  input[type=number] {
+    padding:8px 10px; border-radius:6px;
+    border:1px solid #d0d7de; font-size:14px; width:130px;
+  }
+
+  .btn {
+    padding:8px 12px; border:none; border-radius:6px;
+    cursor:pointer; font-size:14px;
+  }
+  .btn.primary { background:var(--accent); color:white; }
+  .btn.ghost { background:#e7edf1; color:var(--text); }
+
+  .row { display:flex; flex-wrap:wrap; gap:16px; margin-top:14px; }
+
+  .summary-line {
+    display:flex; justify-content:space-between;
+    padding:6px 0; border-bottom:1px solid #eef1f3;
+    font-size:14px;
+  }
+
+  .badge {
+    background:var(--accent-light);
+    color:var(--accent);
+    padding:6px 10px;
+    border-radius:6px;
+    font-size:13px;
+    margin-right:8px;
+  }
+
+  .muted { color:var(--muted); }
+  .chart-wrap { height:240px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td {
+    padding:7px 8px; border-bottom:1px solid #eef1f3;
+    text-align:left;
+  }
+</style>
+</head>
+
+<body>
+<div class="container">
+  <h1>Waste Smart Tracker</h1>
+  <p class="lead">Track weekly waste, view trends, and monitor improvements.</p>
+
+  <!-- TABS -->
+  <nav>
+    <button class="tab active" data-tab="log">Log</button>
+    <button class="tab" data-tab="summary">Summary</button>
+    <button class="tab" data-tab="badges">Badges</button>
+    <button class="tab" data-tab="data">Data</button>
+  </nav>
+
+  <!-- LOG TAB -->
+  <div id="log" class="section">
+    <div class="card">
+      <h3>This Week</h3>
+      <p class="muted">Week: <strong id="weekLabel"></strong></p>
+
+      <div class="row">
+        <div>
+          <label>Garbage (bags)</label>
+          <button class="btn ghost" id="addGarbage">+ Add Bag</button>
+          <p class="muted" id="garbageCount">0 bags</p>
+        </div>
+
+        <div>
+          <label>Recycling (units)</label>
+          <input id="recycleInput" type="number" min="0" step="0.1" />
+          <button class="btn primary" id="addRecycling">Add</button>
+          <p class="muted" id="recycleCount">0 units</p>
+        </div>
+
+        <div>
+          <label>Compost (kg)</label>
+          <input id="compostInput" type="number" min="0" step="0.1" />
+          <button class="btn primary" id="addCompost">Add</button>
+          <p class="muted" id="compostCount">0.00 kg</p>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <button class="btn ghost" id="clearWeek">Clear Week</button>
+        <button class="btn ghost" id="exportCsv">Export CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUMMARY TAB -->
+  <div id="summary" class="section" style="display:none;">
+    <div class="card">
+      <h3>Weekly Summary</h3>
+      <div class="summary-line"><span>Garbage</span><span id="sumGarbage">0</span></div>
+      <div class="summary-line"><span>Recycling</span><span id="sumRecycling">0</span></div>
+      <div class="summary-line"><span>Compost</span><span id="sumCompost">0 kg</span></div>
+      <div class="summary-line"><span>Change vs last week</span><span id="sumChange">N/A</span></div>
+
+      <h4 style="margin-top:18px;">Trend</h4>
+      <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- BADGES TAB -->
+  <div id="badges" class="section" style="display:none;">
+    <div class="card">
+      <h3>Badges</h3>
+      <div id="badgeList"></div>
+    </div>
+  </div>
+
+  <!-- DATA TAB -->
+  <div id="data" class="section" style="display:none;">
+    <div class="card">
+      <h3>All Entries</h3>
+      <div id="dataTable"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ------------------ WEEK KEY ------------------ */
+function isoWeekKey() {
+  const d = new Date();
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((date - yearStart) / 86400000 + 1) / 7);
+  return `${date.getUTCFullYear()}-W${String(week).padStart(2,"0")}`;
+}
+
+/* ------------------ STORAGE ------------------ */
+const KEY = "waste_data";
+function load(){ return JSON.parse(localStorage.getItem(KEY) || "{}"); }
+function save(x){ localStorage.setItem(KEY, JSON.stringify(x)); }
+function ensureWeek(){
+  const data = load();
+  const wk = isoWeekKey();
+  if (!data[wk]) data[wk] = {garbage:0, recycling:0, compost:0, ts:new Date().toISOString()};
+  save(data);
+  return data[wk];
+}
+
+/* ------------------ UTIL ------------------ */
+function $(id){ return document.getElementById(id); }
+$("weekLabel").textContent = isoWeekKey();
+
+/* ------------------ UPDATE LOG UI ------------------ */
+function updateUI(){
+  const row = ensureWeek();
+  $("garbageCount").textContent = row.garbage + " bags";
+  $("recycleCount").textContent = row.recycling + " units";
+  $("compostCount").textContent = row.compost.toFixed(2) + " kg";
+}
+updateUI();
+
+/* ------------------ LOG ACTIONS ------------------ */
+$("addGarbage").onclick = () => {
+  const data = load(), wk = isoWeekKey();
+  data[wk].garbage++;
+  save(data); updateUI();
+};
+
+$("addRecycling").onclick = () => {
+  const amt = Number($("recycleInput").value);
+  if (amt > 0){
+    const data = load(), wk = isoWeekKey();
+    data[wk].recycling += amt;
+    save(data); $("recycleInput").value = ""; updateUI();
+  }
+};
+
+$("addCompost").onclick = () => {
+  const amt = Number($("compostInput").value);
+  if (amt > 0){
+    const data = load(), wk = isoWeekKey();
+    data[wk].compost += amt;
+    save(data); $("compostInput").value = ""; updateUI();
+  }
+};
+
+$("clearWeek").onclick = () => {
+  if (!confirm("Clear this week?")) return;
+  const data = load(), wk = isoWeekKey();
+  delete data[wk]; save(data); ensureWeek(); updateUI();
+};
+
+/* ------------------ CSV EXPORT ------------------ */
+$("exportCsv").onclick = () => {
+  const data = load();
+  let csv = "week,garbage,recycling,compost,timestamp\n";
+  Object.keys(data).sort().forEach(k => {
+    const r = data[k];
+    csv += `${k},${r.garbage},${r.recycling},${r.compost},${r.ts}\n`;
+  });
+  const blob = new Blob([csv], {type:"text/csv"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "waste_data.csv";
+  a.click();
+};
+
+/* ------------------ TABS ------------------ */
+document.querySelectorAll(".tab").forEach(tab=>{
+  tab.onclick = () => {
+    document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+    tab.classList.add("active");
+
+    document.querySelectorAll(".section").forEach(s=>s.style.display="none");
+    $(tab.dataset.tab).style.display="";
+
+    if(tab.dataset.tab==="summary") renderSummary();
+    if(tab.dataset.tab==="badges") renderBadges();
+    if(tab.dataset.tab==="data") renderData();
+  };
+});
+
+/* ------------------ SUMMARY ------------------ */
+let chart;
+
+function renderSummary(){
+  const data = load();
+  const wk = isoWeekKey();
+  const keys = Object.keys(data).sort();
+  const row = data[wk];
+
+  $("sumGarbage").textContent = row.garbage;
+  $("sumRecycling").textContent = row.recycling;
+  $("sumCompost").textContent = row.compost.toFixed(2) + " kg";
+
+  const prevKey = keys.filter(k=>k < wk).slice(-1)[0];
+  if (!prevKey){
+    $("sumChange").textContent = "N/A";
+  } else {
+    const prev = data[prevKey];
+    const change = (row.garbage - prev.garbage) / Math.max(prev.garbage,1) * 100;
+    $("sumChange").textContent = change.toFixed(1) + "%";
+  }
+
+  const labels = keys.slice(-10);
+  const garbage = labels.map(k=>data[k].garbage);
+  const recycling = labels.map(k=>data[k].recycling);
+  const compost = labels.map(k=>data[k].compost);
+
+  if(chart) chart.destroy();
+  chart = new Chart($("trendChart"),{
+    type:"line",
+    data:{
+      labels,
+      datasets:[
+        {label:"Garbage", data:garbage, borderColor:"#ef4444", tension:0.25},
+        {label:"Recycling", data:recycling, borderColor:"#2563eb", tension:0.25},
+        {label:"Compost", data:compost, borderColor:"#10b981", tension:0.25}
+      ]
+    },
+    options:{responsive:true, maintainAspectRatio:false}
+  });
+}
+
+/* ------------------ BADGES ------------------ */
+function renderBadges(){
+  const data = load();
+  const keys = Object.keys(data).sort();
+  const rows = keys.map(k => data[k]);
+
+  const totalRecycling = rows.reduce((a,b)=>a+b.recycling,0);
+  const totalCompost = rows.reduce((a,b)=>a+b.compost,0);
+
+  const last4 = rows.slice(-4);
+
+  let html = "";
+
+  if(totalCompost >= 5) html += `<span class="badge">🌱 Green Starter</span>`;
+  if(totalRecycling >= 10) html += `<span class="badge">♻️ Recycling Hero</span>`;
+  if(last4.length===4 &&
+     last4[3].garbage < last4[2].garbage &&
+     last4[2].garbage < last4[1].garbage &&
+     last4[1].garbage < last4[0].garbage)
+    html += `<span class="badge">🏅 Waste Warrior</span>`;
+
+  $("badgeList").innerHTML = html || `<p class="muted">No badges yet.</p>`;
+}
+
+/* ------------------ DATA ------------------ */
+function renderData(){
+  const data = load();
+  const keys = Object.keys(data).sort();
+
+  let html = `<table><tr><th>Week</th><th>Garbage</th><th>Recycling</th><th>Compost</th></tr>`;
+  keys.forEach(k=>{
+    const r = data[k];
+    html += `<tr>
+      <td>${k}</td>
+      <td>${r.garbage}</td>
+      <td>${r.recycling}</td>
+      <td>${r.compost.toFixed(2)}</td>
+    </tr>`;
+  });
+  html += `</table>`;
+
+  $("dataTable").innerHTML = html;
+}
+</script>
+
+</body>
+</html>
